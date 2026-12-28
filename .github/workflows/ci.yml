@@ -100,7 +100,7 @@ jobs:
           "$HOME/.local/bin/k6" version
 
       - name: Create kind cluster
-        run: kind create cluster --name mcp-gateway
+        run: kind create cluster --name mcp-gateway --config deploy/kind/ci-cluster.yaml
 
       - name: Build and load gateway image
         run: |
@@ -121,10 +121,15 @@ jobs:
 
       - name: Run k6 cluster rate-limit, approval-race, and pod-chaos tests
         run: |
-          kubectl port-forward svc/mcp-gw-mcp-gateway 8090:80 >/tmp/pf.log 2>&1 &
-          PF_PID=$!
-          trap "kill $PF_PID 2>/dev/null || true" EXIT
-          sleep 3
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8090/readyz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8090/readyz
+          echo ""
           k6 run -e BASE_URL=http://127.0.0.1:8090 loadtest/ratelimit.js
           k6 run -e BASE_URL=http://127.0.0.1:8090 loadtest/approval-race.js
           k6 run -e BASE_URL=http://127.0.0.1:8090 loadtest/chaos.js &
@@ -135,3 +140,4 @@ jobs:
           kubectl delete pod "$POD" --wait=false
           wait $K6_PID
           curl -sf http://127.0.0.1:8090/audit/verify
+          echo ""

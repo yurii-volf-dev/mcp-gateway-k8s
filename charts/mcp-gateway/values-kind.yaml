@@ -5,6 +5,12 @@ image:
   tag: ci
   pullPolicy: Never
 
+service:
+  type: NodePort
+  port: 80
+  targetPort: 3333
+  nodePort: 30080
+
 autoscaling:
   enabled: false
 
