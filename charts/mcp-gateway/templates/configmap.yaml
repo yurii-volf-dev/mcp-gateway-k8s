@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mcp-gateway.fullname" . }}-config
+  labels:
+    {{- include "mcp-gateway.labels" . | nindent 4 }}
+data:
+  STORE_BACKEND: "distributed"
+  PORT: {{ .Values.service.targetPort | quote }}
+  HOST: "0.0.0.0"
+  RATE_LIMIT_MAX: {{ .Values.config.rateLimitMax | quote }}
+  RATE_LIMIT_WINDOW_MS: {{ .Values.config.rateLimitWindowMs | quote }}
+  SESSION_TTL_MS: {{ .Values.config.sessionTtlMs | quote }}
+  APPROVAL_TTL_MS: {{ .Values.config.approvalTtlMs | quote }}
+  SHUTDOWN_DRAIN_MS: {{ .Values.config.shutdownDrainMs | quote }}
+  ALLOWED_ORIGINS: {{ .Values.config.allowedOrigins | quote }}

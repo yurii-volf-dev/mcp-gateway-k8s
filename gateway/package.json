@@ -1,0 +1,26 @@
+{
+  "name": "mcp-gateway-distributed",
+  "version": "1.0.0",
+  "description": "Distributed Streamable HTTP MCP Gateway backed by Redis sliding-window rate limits, shared sessions, and PostgreSQL atomic approvals + SHA-256 hash-chained audit logs.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Yurii Volf <yurii.volf.dev@gmail.com>",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "start": "node dist/src/index.js",
+    "test": "npm run build && node --test dist/tests/*.test.js"
+  },
+  "dependencies": {
+    "ioredis": "^5.4.2",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.8.3"
+  }
+}

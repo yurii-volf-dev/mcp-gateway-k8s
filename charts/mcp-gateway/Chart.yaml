@@ -1,0 +1,15 @@
+apiVersion: v2
+name: mcp-gateway
+description: Distributed Streamable HTTP MCP Gateway backed by Redis 7 and PostgreSQL 16.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - mcp
+  - kubernetes
+  - redis
+  - postgresql
+  - security
+maintainers:
+  - name: Yurii Volf
+    email: yurii.volf.dev@gmail.com

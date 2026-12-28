@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gateway-tests:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: mcp_gateway
+          POSTGRES_USER: mcp
+          POSTGRES_PASSWORD: mcp_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U mcp -d mcp_gateway"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install gateway dependencies
+        working-directory: gateway
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck strict TypeScript
+        working-directory: gateway
+        run: npm run typecheck
+
+      - name: Run in-memory and live Redis 7 + PostgreSQL 16 contract tests
+        working-directory: gateway
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+          DATABASE_URL: postgresql://mcp:mcp_ci_password@127.0.0.1:5432/mcp_gateway
+        run: npm test
+
+  helm-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin kubeconform
+
+      - name: Lint Helm chart and validate rendered manifests
+        run: |
+          helm lint charts/mcp-gateway
+          helm template mcp-gw charts/mcp-gateway -f charts/mcp-gateway/values-kind.yaml | kubeconform -strict -ignore-missing-schemas -summary
+
+  kind-e2e-k6:
+    runs-on: ubuntu-latest
+    needs: [gateway-tests, helm-validate]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Install kind and k6
+        run: |
+          curl -sSLo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.25.0/kind-linux-amd64
+          chmod +x /usr/local/bin/kind
+          curl -sSL https://github.com/grafana/k6/releases/download/v0.55.0/k6-v0.55.0-linux-amd64.tar.gz | tar -xz -C /tmp
+          mv /tmp/k6-v0.55.0-linux-amd64/k6 /usr/local/bin/k6
+
+      - name: Create kind cluster
+        run: kind create cluster --name mcp-gateway
+
+      - name: Build and load gateway image
+        run: |
+          docker build -t mcp-gateway:ci ./gateway
+          kind load docker-image mcp-gateway:ci --name mcp-gateway
+
+      - name: Deploy Helm chart (3 replicas + Redis 7 + PostgreSQL 16)
+        run: |
+          kubectl create secret generic mcp-gateway-secrets \
+            --from-literal=READONLY_TOKEN="demo-readonly-token-change-me" \
+            --from-literal=ADMIN_TOKEN="demo-admin-token-change-me" \
+            --from-literal=OPERATOR_SECRET="demo-operator-secret-change-me" \
+            --from-literal=POSTGRES_PASSWORD="mcp_gateway_dev" \
+            --from-literal=REDIS_URL="redis://mcp-gw-mcp-gateway-redis:6379" \
+            --from-literal=DATABASE_URL="postgresql://mcp:mcp_gateway_dev@mcp-gw-mcp-gateway-postgres:5432/mcp_gateway"
+          helm upgrade --install mcp-gw ./charts/mcp-gateway -f ./charts/mcp-gateway/values-kind.yaml --wait --timeout 240s
+          kubectl get pods -o wide
+
+      - name: Run k6 cluster rate-limit, approval-race, and pod-chaos tests
+        run: |
+          kubectl port-forward svc/mcp-gw-mcp-gateway 8090:80 >/tmp/pf.log 2>&1 &
+          PF_PID=$!
+          trap "kill $PF_PID 2>/dev/null || true" EXIT
+          sleep 3
+          k6 run -e BASE_URL=http://127.0.0.1:8090 loadtest/ratelimit.js
+          k6 run -e BASE_URL=http://127.0.0.1:8090 loadtest/approval-race.js
+          k6 run -e BASE_URL=http://127.0.0.1:8090 loadtest/chaos.js &
+          K6_PID=$!
+          sleep 5
+          POD=$(kubectl get pods -l app.kubernetes.io/name=mcp-gateway -o jsonpath='{.items[0].metadata.name}')
+          echo "Deleting pod $POD during live load..."
+          kubectl delete pod "$POD" --wait=false
+          wait $K6_PID
+          curl -sf http://127.0.0.1:8090/audit/verify

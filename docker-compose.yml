@@ -1,0 +1,101 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mcp_gateway
+      POSTGRES_USER: mcp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mcp_gateway_dev}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mcp -d mcp_gateway"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  gateway-1:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    image: mcp-gateway-k8s:local
+    environment: &gw_env
+      STORE_BACKEND: distributed
+      PORT: "3333"
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://mcp:${POSTGRES_PASSWORD:-mcp_gateway_dev}@postgres:5432/mcp_gateway
+      READONLY_TOKEN: ${READONLY_TOKEN:-demo-readonly-token-change-me}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-demo-admin-token-change-me}
+      OPERATOR_SECRET: ${OPERATOR_SECRET:-demo-operator-secret-change-me}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-50}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      SESSION_TTL_MS: ${SESSION_TTL_MS:-1800000}
+      APPROVAL_TTL_MS: ${APPROVAL_TTL_MS:-300000}
+      SHUTDOWN_DRAIN_MS: "4000"
+      POD_ID: gateway-1
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 2s
+      retries: 10
+
+  gateway-2:
+    image: mcp-gateway-k8s:local
+    environment:
+      <<: *gw_env
+      POD_ID: gateway-2
+    depends_on:
+      gateway-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 2s
+      retries: 10
+
+  gateway-3:
+    image: mcp-gateway-k8s:local
+    environment:
+      <<: *gw_env
+      POD_ID: gateway-3
+    depends_on:
+      gateway-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 2s
+      retries: 10
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${LB_PORT:-8090}:80"
+    depends_on:
+      gateway-1:
+        condition: service_healthy
+      gateway-2:
+        condition: service_healthy
+      gateway-3:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["observability"]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"

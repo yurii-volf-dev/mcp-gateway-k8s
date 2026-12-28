@@ -1,0 +1,32 @@
+replicaCount: 3
+
+image:
+  repository: mcp-gateway
+  tag: ci
+  pullPolicy: Never
+
+autoscaling:
+  enabled: false
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    cpu: 300m
+    memory: 256Mi
+
+redis:
+  enabled: true
+  storage: 256Mi
+
+postgres:
+  enabled: true
+  storage: 512Mi

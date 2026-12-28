@@ -1,0 +1,65 @@
+{
+  "runDate": "2026-12-28",
+  "command": "node loadtest/run-local-suite.mjs",
+  "environment": {
+    "node": "v24.22.1",
+    "platform": "Linux 6.6.87.1-microsoft-standard-WSL2 x64",
+    "cpus": 12,
+    "topology": "3 gateway replicas (node:24-alpine) + nginx + Redis 7 + PostgreSQL 16 (Docker Compose)"
+  },
+  "rateLimit": {
+    "totalRequests": 120,
+    "configuredLimit": 50,
+    "allowed": 50,
+    "rateLimited": 70,
+    "otherErrors": 0,
+    "podDistribution": {
+      "gateway-1": 40,
+      "gateway-3": 40,
+      "gateway-2": 40
+    },
+    "latencyP50Ms": 242.12,
+    "latencyP95Ms": 522.76,
+    "latencyP99Ms": 537
+  },
+  "approvalRace": {
+    "concurrentRequests": 40,
+    "winners": 1,
+    "alreadyConsumed": 39,
+    "otherErrors": 0,
+    "otherSamples": [],
+    "winningPod": "gateway-3",
+    "podDistribution": {
+      "gateway-1": 14,
+      "gateway-2": 13,
+      "gateway-3": 13
+    },
+    "latencyP50Ms": 126.82,
+    "latencyP95Ms": 200.81,
+    "latencyP99Ms": 207.81
+  },
+  "chaosFailover": {
+    "durationSeconds": 5.85,
+    "totalRequests": 412,
+    "rps": 70.4,
+    "succeeded200": 412,
+    "http5xx": 0,
+    "networkErrors": 0,
+    "errorRatePct": 0,
+    "sessionSurvivedAcrossPods": true,
+    "podDistribution": {
+      "gateway-2": 130,
+      "gateway-1": 146,
+      "gateway-3": 136
+    },
+    "latencyP50Ms": 3.01,
+    "latencyP95Ms": 5.82,
+    "latencyP99Ms": 2006.93,
+    "auditChainAfterChaos": {
+      "ok": true,
+      "entries": 113,
+      "tipHash": "351b35a7a8ffab9caf1f24a7df1c88813d41c6f94336377f4e3e8cd7431c9a4e",
+      "podId": "gateway-1"
+    }
+  }
+}
